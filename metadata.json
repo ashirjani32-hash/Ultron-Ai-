@@ -1,0 +1,6 @@
+{
+  "name": "Ultron AI",
+  "description": "3D Hologram AI Assistant with wake-word voice control, 3D blueprint generation, device automation, offline math/science core, and Firebase + Gemini integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

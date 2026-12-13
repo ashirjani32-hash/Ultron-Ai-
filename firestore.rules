@@ -1,0 +1,189 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUltronSettings(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.wakeWordEnabled is bool &&
+             data.wakeWord is string &&
+             data.wakeWord.size() >= 1 &&
+             data.wakeWord.size() <= 32 &&
+             data.noiseGateLevel is int &&
+             data.noiseGateLevel >= 0 &&
+             data.noiseGateLevel <= 100 &&
+             data.silentMicFeedback is bool &&
+             data.overlayOpacityPercent is int &&
+             data.overlayOpacityPercent >= 10 &&
+             data.overlayOpacityPercent <= 100 &&
+             data.alwaysOnLockscreen is bool &&
+             data.activeProvider in ['GEMINI_FIREBASE', 'CUSTOM_API_KEY', 'OFFLINE_CORE'] &&
+             data.customEndpoint is string &&
+             data.customEndpoint.size() <= 300 &&
+             data.hologramTheme in ['AMBER_CYAN', 'CRIMSON_GOLD', 'EMERALD_CYBER', 'ARCTIC_BLUE'] &&
+             data.autoSelfModify is bool &&
+             data.rotationSpeed is number &&
+             data.rotationSpeed >= 0.2 &&
+             data.rotationSpeed <= 3.0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidHologramProject(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.prompt is string &&
+             data.prompt.size() >= 1 &&
+             data.prompt.size() <= 1000 &&
+             data.category in ['HARDWARE', 'SOFTWARE', 'ARCHITECTURE', 'ROBOTICS', 'OTHER'] &&
+             data.summary is string &&
+             data.summary.size() <= 2000 &&
+             data.geometryType in ['CUBE_CORE', 'PYRAMID_PRISM', 'TORUS_REACTOR', 'HEX_DOME', 'DRONE_FRAME', 'CIRCUIT_TOWER', 'CUSTOM_MESH'] &&
+             data.blueprintJson is string &&
+             data.blueprintJson.size() >= 2 &&
+             data.blueprintJson.size() <= 25000 &&
+             data.primaryColorHex is string &&
+             data.primaryColorHex.size() >= 4 &&
+             data.primaryColorHex.size() <= 16 &&
+             data.accentColorHex is string &&
+             data.accentColorHex.size() >= 4 &&
+             data.accentColorHex.size() <= 16 &&
+             data.savedToGallery is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidCommandLog(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.role in ['USER', 'ULTRON', 'SYSTEM'] &&
+             data.mode in ['ONLINE_GEMINI', 'CUSTOM_KEY', 'OFFLINE_CORE', 'WEB_READER', 'DEVICE_ACTION'] &&
+             data.content is string &&
+             data.content.size() >= 1 &&
+             data.content.size() <= 8000 &&
+             (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    match /users/{userId}/config/{configId} {
+      allow list: if isOwner(userId);
+      allow get, delete: if isOwner(userId) && isValidId(configId) && configId == 'settings';
+
+      allow create: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       configId == 'settings' &&
+                       incoming().keys().hasAll([
+                         'userId', 'wakeWordEnabled', 'wakeWord', 'noiseGateLevel',
+                         'silentMicFeedback', 'overlayOpacityPercent', 'alwaysOnLockscreen',
+                         'activeProvider', 'customEndpoint', 'hologramTheme',
+                         'autoSelfModify', 'rotationSpeed', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'wakeWordEnabled', 'wakeWord', 'noiseGateLevel',
+                         'silentMicFeedback', 'overlayOpacityPercent', 'alwaysOnLockscreen',
+                         'activeProvider', 'customEndpoint', 'hologramTheme',
+                         'autoSelfModify', 'rotationSpeed', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUltronSettings(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       configId == 'settings' &&
+                       isValidUltronSettings(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'wakeWordEnabled', 'wakeWord', 'noiseGateLevel',
+                         'silentMicFeedback', 'overlayOpacityPercent', 'alwaysOnLockscreen',
+                         'activeProvider', 'customEndpoint', 'hologramTheme',
+                         'autoSelfModify', 'rotationSpeed', 'updatedAt'
+                       ]);
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get, delete: if isOwner(userId) && isValidId(projectId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'prompt', 'category', 'summary',
+                         'geometryType', 'blueprintJson', 'primaryColorHex',
+                         'accentColorHex', 'savedToGallery', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'prompt', 'category', 'summary',
+                         'geometryType', 'blueprintJson', 'primaryColorHex',
+                         'accentColorHex', 'savedToGallery', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidHologramProject(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidHologramProject(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'prompt', 'category', 'summary', 'geometryType',
+                         'blueprintJson', 'primaryColorHex', 'accentColorHex',
+                         'savedToGallery', 'updatedAt'
+                       ]);
+    }
+
+    match /users/{userId}/commands/{commandId} {
+      allow list: if isOwner(userId);
+      allow get, delete: if isOwner(userId) && isValidId(commandId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(commandId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'role', 'mode', 'content', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'role', 'mode', 'content', 'projectId', 'createdAt'
+                       ]) &&
+                       isValidCommandLog(incoming());
+
+      allow update: if false;
+    }
+  }
+}

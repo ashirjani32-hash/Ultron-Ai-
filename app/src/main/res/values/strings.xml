@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Ultron AI</string>
+    <string name="ultron_accessibility_label">Ultron AI Screen Control</string>
+    <string name="ultron_accessibility_description">Allows Ultron AI to read visible screen text, navigate apps, scroll, and automate device actions on your command.</string>
+    <string name="ultron_service_channel_name">Ultron Neural Core</string>
+    <string name="ultron_service_notification_title">Ultron AI Active</string>
+    <string name="ultron_service_notification_text">Listening for wake word "Ultron" • Hologram Matrix Ready</string>
+    <string name="sign_in_google_button">Sign in with Google</string>
+    <string name="auth_title">ULTRON AI CORE</string>
+    <string name="auth_subtitle">Connect your Google account to sync 3D Hologram Blueprints, Neural Memory, and Firebase Cloud Core.</string>
+</resources>
