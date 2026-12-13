@@ -22,8 +22,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare Debug Keystore
         run: |
@@ -39,8 +44,12 @@ jobs:
 
       - name: Build Ultron AI Debug APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon
+          else
+            gradle :app:assembleDebug --no-daemon
+          fi
 
       - name: Rename APK for Release
         run: |
