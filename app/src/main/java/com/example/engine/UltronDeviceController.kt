@@ -245,17 +245,51 @@ class UltronDeviceController(private val context: Context) {
             return DeviceCommandResult(true, getDeviceTelemetry())
         }
 
-        // Accessibility screen reading & control
+        // Accessibility screen reading & full OS control
+        if (lower.contains("inspect screen") || lower.contains("ui tree") || lower.contains("screen elements")) {
+            val svc = UltronAccessibilityService.instance
+            return if (svc != null) {
+                val nodes = svc.inspectScreenUiTree()
+                DeviceCommandResult(true, "Screen UI (${svc.getActivePackageName()}):\n${svc.formatUiTreeForAgent(nodes)}")
+            } else {
+                DeviceCommandResult(
+                    true,
+                    "Enable 'Ultron AI Screen Control' in Accessibility Settings to inspect interactive UI trees.",
+                    openSettingsAction = Settings.ACTION_ACCESSIBILITY_SETTINGS
+                )
+            }
+        }
         if (lower.contains("read screen") || lower.contains("screen par kya") || lower.contains("what is on screen")) {
             val svc = UltronAccessibilityService.instance
             return if (svc != null) {
-                DeviceCommandResult(true, "Screen Capture:\n${svc.readVisibleScreenText()}")
+                DeviceCommandResult(true, "Screen Capture (${svc.getActivePackageName()}):\n${svc.readVisibleScreenText()}")
             } else {
                 DeviceCommandResult(
                     true,
                     "Enable 'Ultron AI Screen Control' in Accessibility Settings so I can inspect and control your screen.",
                     openSettingsAction = Settings.ACTION_ACCESSIBILITY_SETTINGS
                 )
+            }
+        }
+        if (lower.startsWith("type ") || lower.startsWith("write ")) {
+            val textToType = rawInput.substringAfter(" ").trim()
+            val svc = UltronAccessibilityService.instance
+            return if (svc != null && textToType.isNotBlank()) {
+                val ok = svc.typeTextIntoFocusedOrBestField(textToType)
+                DeviceCommandResult(true, if (ok) "Typed '$textToType' into active input field." else "No editable input field found on screen.")
+            } else {
+                DeviceCommandResult(true, "Grant Accessibility permission to type into apps.", Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            }
+        }
+        val swipeMatch = Regex("^swipe\\s+(up|down|left|right)$", RegexOption.IGNORE_CASE).find(lower)
+        if (swipeMatch != null) {
+            val dir = swipeMatch.groupValues[1].uppercase()
+            val svc = UltronAccessibilityService.instance
+            return if (svc != null) {
+                val ok = svc.swipeDirection(dir)
+                DeviceCommandResult(true, if (ok) "Swiped $dir on screen." else "Swipe failed.")
+            } else {
+                DeviceCommandResult(true, "Grant Accessibility permission to swipe on screen.", Settings.ACTION_ACCESSIBILITY_SETTINGS)
             }
         }
         if (lower.contains("scroll down") || lower.contains("niche scroll")) {
@@ -292,6 +326,33 @@ class UltronDeviceController(private val context: Context) {
                 DeviceCommandResult(true, "Navigated to Home screen.")
             } else {
                 DeviceCommandResult(true, "Grant Accessibility permission to navigate Home.", Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            }
+        }
+        if (lower == "recents" || lower == "recent apps") {
+            val svc = UltronAccessibilityService.instance
+            return if (svc != null) {
+                svc.executeAction(ScreenControlAction.RECENTS)
+                DeviceCommandResult(true, "Opened recent apps switcher.")
+            } else {
+                DeviceCommandResult(true, "Grant Accessibility permission to open Recents.", Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            }
+        }
+        if (lower.contains("quick settings")) {
+            val svc = UltronAccessibilityService.instance
+            return if (svc != null) {
+                svc.executeAction(ScreenControlAction.QUICK_SETTINGS)
+                DeviceCommandResult(true, "Opened Quick Settings panel.")
+            } else {
+                DeviceCommandResult(true, "Grant Accessibility permission to open Quick Settings.", Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            }
+        }
+        if (lower == "lock screen" || lower == "screen lock karo") {
+            val svc = UltronAccessibilityService.instance
+            return if (svc != null) {
+                svc.executeAction(ScreenControlAction.LOCK_SCREEN)
+                DeviceCommandResult(true, "Screen locked.")
+            } else {
+                DeviceCommandResult(true, "Grant Accessibility permission to lock screen.", Settings.ACTION_ACCESSIBILITY_SETTINGS)
             }
         }
         if (lower.contains("open notification") || lower.contains("notifications")) {

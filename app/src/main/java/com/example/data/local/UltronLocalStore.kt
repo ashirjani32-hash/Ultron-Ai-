@@ -28,7 +28,9 @@ data class UltronLocalConfig(
     val noiseGateLevel: Int = 45,
     val hologramTheme: String = "AMBER_CYAN",
     val rotationSpeed: Float = 1.0f,
-    val alwaysOnLockscreen: Boolean = true
+    val alwaysOnLockscreen: Boolean = true,
+    val airWaveWakeEnabled: Boolean = false,
+    val motionSentryEnabled: Boolean = false
 )
 
 class UltronLocalStore(context: Context) {
@@ -51,6 +53,8 @@ class UltronLocalStore(context: Context) {
         val HOLOGRAM_THEME = stringPreferencesKey("hologram_theme")
         val ROTATION_SPEED = floatPreferencesKey("rotation_speed")
         val ALWAYS_ON_LOCKSCREEN = booleanPreferencesKey("always_on_lockscreen")
+        val AIR_WAVE_WAKE_ENABLED = booleanPreferencesKey("air_wave_wake_enabled")
+        val MOTION_SENTRY_ENABLED = booleanPreferencesKey("motion_sentry_enabled")
     }
 
     val localConfigFlow: Flow<UltronLocalConfig> = appContext.ultronDataStore.data.map { prefs ->
@@ -70,7 +74,9 @@ class UltronLocalStore(context: Context) {
             noiseGateLevel = (prefs[Keys.NOISE_GATE_LEVEL] ?: 45).coerceIn(0, 100),
             hologramTheme = prefs[Keys.HOLOGRAM_THEME] ?: "AMBER_CYAN",
             rotationSpeed = (prefs[Keys.ROTATION_SPEED] ?: 1.0f).coerceIn(0.2f, 3.0f),
-            alwaysOnLockscreen = prefs[Keys.ALWAYS_ON_LOCKSCREEN] ?: true
+            alwaysOnLockscreen = prefs[Keys.ALWAYS_ON_LOCKSCREEN] ?: true,
+            airWaveWakeEnabled = prefs[Keys.AIR_WAVE_WAKE_ENABLED] ?: false,
+            motionSentryEnabled = prefs[Keys.MOTION_SENTRY_ENABLED] ?: false
         )
     }
 
@@ -102,6 +108,14 @@ class UltronLocalStore(context: Context) {
 
     suspend fun setTtsVoiceEnabled(enabled: Boolean) {
         appContext.ultronDataStore.edit { it[Keys.TTS_VOICE_ENABLED] = enabled }
+    }
+
+    suspend fun setAirWaveWakeEnabled(enabled: Boolean) {
+        appContext.ultronDataStore.edit { it[Keys.AIR_WAVE_WAKE_ENABLED] = enabled }
+    }
+
+    suspend fun setMotionSentryEnabled(enabled: Boolean) {
+        appContext.ultronDataStore.edit { it[Keys.MOTION_SENTRY_ENABLED] = enabled }
     }
 
     suspend fun mirrorRuntimeSettings(

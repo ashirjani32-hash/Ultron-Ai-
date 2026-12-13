@@ -39,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -65,6 +67,7 @@ fun FileVaultScreen(
     val currentPath by viewModel.currentVaultPath.collectAsStateWithLifecycle()
     val files by viewModel.vaultFiles.collectAsStateWithLifecycle()
 
+    val scope = rememberCoroutineScope()
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var viewingFile by remember { mutableStateOf<VaultFile?>(null) }
@@ -146,8 +149,10 @@ fun FileVaultScreen(
                             if (item.isDirectory) {
                                 viewModel.refreshVaultFiles(item.relativePath)
                             } else {
-                                viewingFile = item
-                                editingContent = viewModel.fileVault.readFile(item.relativePath)
+                                scope.launch {
+                                    editingContent = viewModel.readVaultFileAsync(item.relativePath)
+                                    viewingFile = item
+                                }
                             }
                         }
                 ) {
@@ -263,8 +268,7 @@ fun FileVaultScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.fileVault.createFile(file.relativePath, editingContent)
-                    viewModel.refreshVaultFiles()
+                    viewModel.createVaultFile(file.relativePath.substringAfterLast('/'), editingContent)
                     viewingFile = null
                 }) { Text("Save Changes") }
             },

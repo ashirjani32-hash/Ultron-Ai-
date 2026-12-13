@@ -41,14 +41,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -72,6 +77,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 
 private enum class UltronTab(val label: String, val icon: ImageVector) {
     HUB("Core", Icons.Default.Hub),
@@ -84,14 +90,8 @@ private enum class UltronTab(val label: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // STEP 1: Mandatory App Check configuration before Compose UI or ViewModels
-        configureAppCheck(this, intent)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        }
         enableEdgeToEdge()
+        configureAppCheck(this, intent)
 
         setContent {
             UltronTheme {
@@ -166,6 +166,25 @@ private fun UltronAppShell(currentUserId: String) {
             } else true
         )
     }
+    var hasPromptedMic by rememberSaveable { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasMicPermission = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                hasNotifPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -182,8 +201,23 @@ private fun UltronAppShell(currentUserId: String) {
         hasNotifPermission = granted
     }
 
+    // Apply lockscreen flags after first frame so SurfaceSyncGroup never stalls on cold start
+    LaunchedEffect(settings.alwaysOnLockscreen) {
+        withFrameNanos { }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            activity?.setShowWhenLocked(settings.alwaysOnLockscreen)
+            activity?.setTurnScreenOn(settings.alwaysOnLockscreen)
+        }
+    }
+
+    // Prompt microphone permission once after UI settles, or start wake standby smoothly
     LaunchedEffect(hasMicPermission, settings.wakeWordEnabled) {
-        if (hasMicPermission && settings.wakeWordEnabled) {
+        withFrameNanos { }
+        delay(350L)
+        if (!hasMicPermission && !hasPromptedMic) {
+            hasPromptedMic = true
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else if (hasMicPermission && settings.wakeWordEnabled) {
             viewModel.voiceEngine.startWakeStandby()
         }
     }
@@ -200,7 +234,10 @@ private fun UltronAppShell(currentUserId: String) {
     BackHandler {
         if (selectedTab != UltronTab.HUB) {
             selectedTab = UltronTab.HUB
-        } else if (localConfig.backgroundOverlayEnabled && Settings.canDrawOverlays(context)) {
+        } else if (localConfig.backgroundOverlayEnabled &&
+            Settings.canDrawOverlays(context) &&
+            hasMicPermission
+        ) {
             UltronOverlayService.startOrUpdate(
                 context = context,
                 opacityPercent = settings.overlayOpacityPercent.toInt(),

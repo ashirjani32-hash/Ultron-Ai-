@@ -165,6 +165,94 @@ object HologramMeshes {
                 verts to edges
             }
 
+            "GYRO_REACTOR" -> {
+                val verts = mutableListOf<Vec3>()
+                val edges = mutableListOf<MeshEdge>()
+                val segs = 12
+                // 3 orthogonal gyro rings (XY, XZ, YZ planes)
+                val radii = listOf(0.95f, 0.72f, 0.48f)
+                // Ring 0: XY plane
+                for (i in 0 until segs) {
+                    val a = (2.0 * PI * i / segs).toFloat()
+                    verts.add(Vec3(radii[0] * cos(a), radii[0] * sin(a), 0f))
+                }
+                // Ring 1: XZ plane
+                for (i in 0 until segs) {
+                    val a = (2.0 * PI * i / segs).toFloat()
+                    verts.add(Vec3(radii[1] * cos(a), 0f, radii[1] * sin(a)))
+                }
+                // Ring 2: YZ plane
+                for (i in 0 until segs) {
+                    val a = (2.0 * PI * i / segs).toFloat()
+                    verts.add(Vec3(0f, radii[2] * cos(a), radii[2] * sin(a)))
+                }
+                // Inner octahedron core (indices 36..41)
+                val c = 0.24f
+                verts.addAll(
+                    listOf(
+                        Vec3(0f, -c, 0f), Vec3(c, 0f, 0f), Vec3(0f, 0f, c),
+                        Vec3(-c, 0f, 0f), Vec3(0f, 0f, -c), Vec3(0f, c, 0f)
+                    )
+                )
+                for (r in 0 until 3) {
+                    val base = r * segs
+                    for (i in 0 until segs) {
+                        edges.add(MeshEdge(base + i, base + ((i + 1) % segs), r != 1))
+                    }
+                }
+                // Cross-gimbals
+                edges.add(MeshEdge(0, 12, true)); edges.add(MeshEdge(6, 18, true))
+                edges.add(MeshEdge(15, 24, true)); edges.add(MeshEdge(21, 30, true))
+                // Octahedron core edges
+                val o = 36
+                for (i in 1..4) {
+                    val next = if (i == 4) 1 else i + 1
+                    edges.add(MeshEdge(o, o + i, true))
+                    edges.add(MeshEdge(o + 5, o + i, true))
+                    edges.add(MeshEdge(o + i, o + next, true))
+                }
+                verts to edges
+            }
+
+            "ULTRON_BUST" -> {
+                val verts = listOf(
+                    // Crown & brow crest (0..5)
+                    Vec3(0f, -0.95f, 0.1f), Vec3(-0.34f, -0.82f, 0f), Vec3(0.34f, -0.82f, 0f),
+                    Vec3(-0.46f, -0.45f, 0.25f), Vec3(0f, -0.34f, 0.42f), Vec3(0.46f, -0.45f, 0.25f),
+                    // Cheek & jaw plate (6..9)
+                    Vec3(-0.38f, -0.02f, 0.24f), Vec3(0.38f, -0.02f, 0.24f),
+                    Vec3(-0.18f, 0.28f, 0.34f), Vec3(0.18f, 0.28f, 0.34f),
+                    // Back cranium (10..11)
+                    Vec3(-0.36f, -0.48f, -0.36f), Vec3(0.36f, -0.48f, -0.36f),
+                    // Armored shoulders & chest reactor (12..16)
+                    Vec3(-0.92f, 0.62f, -0.05f), Vec3(0.92f, 0.62f, -0.05f),
+                    Vec3(-0.48f, 0.92f, 0.22f), Vec3(0.48f, 0.92f, 0.22f),
+                    Vec3(0f, 0.66f, 0.38f)
+                )
+                val edges = listOf(
+                    // Head silhouette
+                    MeshEdge(0, 1, true), MeshEdge(0, 2, true),
+                    MeshEdge(1, 3, true), MeshEdge(2, 5, true),
+                    MeshEdge(3, 4, true), MeshEdge(4, 5, true),
+                    MeshEdge(0, 4, false),
+                    // Cheek & jaw
+                    MeshEdge(3, 6, true), MeshEdge(5, 7, true),
+                    MeshEdge(6, 8, true), MeshEdge(7, 9, true), MeshEdge(8, 9, true),
+                    // Visor eye slits
+                    MeshEdge(3, 7, false), MeshEdge(5, 6, false),
+                    // Rear helmet
+                    MeshEdge(1, 10, false), MeshEdge(2, 11, false),
+                    MeshEdge(10, 11, false), MeshEdge(6, 10, false), MeshEdge(7, 11, false),
+                    // Shoulders & chest core
+                    MeshEdge(8, 12, true), MeshEdge(9, 13, true),
+                    MeshEdge(12, 14, true), MeshEdge(13, 15, true),
+                    MeshEdge(14, 15, true),
+                    MeshEdge(8, 16, true), MeshEdge(9, 16, true),
+                    MeshEdge(14, 16, true), MeshEdge(15, 16, true)
+                )
+                verts to edges
+            }
+
             else -> {
                 // CUBE_CORE — Signature nested holographic cube + internal data wireframe (matches reference screenshot!)
                 val s = 0.74f
@@ -229,6 +317,7 @@ fun Hologram3DCanvas(
     isThinking: Boolean = false,
     isSleeping: Boolean = false,
     interactive: Boolean = true,
+    animate: Boolean = true,
     alphaMultiplier: Float = 1f,
     modifier: Modifier = Modifier
 ) {
@@ -236,7 +325,8 @@ fun Hologram3DCanvas(
     var manualYaw by remember { mutableFloatStateOf(0.55f) }
     var manualPitch by remember { mutableFloatStateOf(0.38f) }
 
-    LaunchedEffect(rotationSpeed, isThinking, isSleeping) {
+    LaunchedEffect(animate, rotationSpeed, isThinking, isSleeping) {
+        if (!animate) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { nanos ->
@@ -258,6 +348,10 @@ fun Hologram3DCanvas(
         HologramMeshes.meshForType(geometryType, blueprintData)
     }
 
+    val renderCache = remember(vertices.size, edges.size) {
+        HologramRenderCache(vertices.size, edges.size)
+    }
+
     val dragModifier = if (interactive) {
         modifier.pointerInput(Unit) {
             detectDragGestures { change, dragAmount ->
@@ -272,6 +366,7 @@ fun Hologram3DCanvas(
 
     Canvas(modifier = dragModifier.fillMaxSize()) {
         drawHologramStage(
+            cache = renderCache,
             palette = palette,
             vertices = vertices,
             edges = edges,
@@ -287,7 +382,28 @@ fun Hologram3DCanvas(
     }
 }
 
+private class HologramRenderCache(vertexCount: Int, edgeCount: Int) {
+    val projX = FloatArray(vertexCount.coerceAtLeast(1))
+    val projY = FloatArray(vertexCount.coerceAtLeast(1))
+    val projZ = FloatArray(vertexCount.coerceAtLeast(1))
+    val edgeOrder = IntArray(edgeCount.coerceAtLeast(1)) { it }
+    val edgeDepths = FloatArray(edgeCount.coerceAtLeast(1))
+    val conePath = Path()
+
+    var cachedW = -1f
+    var cachedH = -1f
+    var cachedPrimary = Color.Unspecified
+    var cachedSecondary = Color.Unspecified
+    var cachedGlow = Color.Unspecified
+    var cachedAlpha = -1f
+
+    var ambientBrush: Brush? = null
+    var coneBrush: Brush? = null
+    var baseDiscBrush: Brush? = null
+}
+
 private fun DrawScope.drawHologramStage(
+    cache: HologramRenderCache,
     palette: HologramPalette,
     vertices: List<Vec3>,
     edges: List<MeshEdge>,
@@ -308,9 +424,21 @@ private fun DrawScope.drawHologramStage(
     val pedestalCenter = Offset(w / 2f, h * 0.74f)
     val masterAlpha = (if (isSleeping) 0.28f else 1f) * alphaMultiplier.coerceIn(0.05f, 1f)
 
-    // 1. Ambient atmospheric radial field
-    drawCircle(
-        brush = Brush.radialGradient(
+    // Rebuild cached gradients & cone path only when canvas size, palette, or masterAlpha changes
+    if (cache.cachedW != w || cache.cachedH != h ||
+        cache.cachedPrimary != palette.primary ||
+        cache.cachedSecondary != palette.secondary ||
+        cache.cachedGlow != palette.glow ||
+        cache.cachedAlpha != masterAlpha
+    ) {
+        cache.cachedW = w
+        cache.cachedH = h
+        cache.cachedPrimary = palette.primary
+        cache.cachedSecondary = palette.secondary
+        cache.cachedGlow = palette.glow
+        cache.cachedAlpha = masterAlpha
+
+        cache.ambientBrush = Brush.radialGradient(
             colors = listOf(
                 palette.primary.copy(alpha = 0.22f * masterAlpha),
                 palette.secondary.copy(alpha = 0.10f * masterAlpha),
@@ -318,22 +446,16 @@ private fun DrawScope.drawHologramStage(
             ),
             center = center,
             radius = minDim * 0.65f
-        ),
-        radius = minDim * 0.65f,
-        center = center
-    )
+        )
 
-    // 2. Volumetric projection cone from LED base to hologram core
-    val conePath = Path().apply {
-        moveTo(pedestalCenter.x - minDim * 0.16f, pedestalCenter.y)
-        lineTo(center.x - minDim * 0.34f, center.y - minDim * 0.18f)
-        lineTo(center.x + minDim * 0.34f, center.y - minDim * 0.18f)
-        lineTo(pedestalCenter.x + minDim * 0.16f, pedestalCenter.y)
-        close()
-    }
-    drawPath(
-        path = conePath,
-        brush = Brush.verticalGradient(
+        cache.conePath.reset()
+        cache.conePath.moveTo(pedestalCenter.x - minDim * 0.16f, pedestalCenter.y)
+        cache.conePath.lineTo(center.x - minDim * 0.34f, center.y - minDim * 0.18f)
+        cache.conePath.lineTo(center.x + minDim * 0.34f, center.y - minDim * 0.18f)
+        cache.conePath.lineTo(pedestalCenter.x + minDim * 0.16f, pedestalCenter.y)
+        cache.conePath.close()
+
+        cache.coneBrush = Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
                 palette.secondary.copy(alpha = 0.08f * masterAlpha),
@@ -342,12 +464,36 @@ private fun DrawScope.drawHologramStage(
             startY = center.y - minDim * 0.20f,
             endY = pedestalCenter.y
         )
-    )
+
+        cache.baseDiscBrush = Brush.radialGradient(
+            colors = listOf(
+                palette.glow.copy(alpha = 0.72f * masterAlpha),
+                palette.primary.copy(alpha = 0.28f * masterAlpha),
+                Color.Transparent
+            ),
+            center = pedestalCenter,
+            radius = minDim * 0.22f
+        )
+    }
+
+    // 1. Ambient atmospheric radial field
+    cache.ambientBrush?.let { brush ->
+        drawCircle(
+            brush = brush,
+            radius = minDim * 0.65f,
+            center = center
+        )
+    }
+
+    // 2. Volumetric projection cone from LED base to hologram core
+    cache.coneBrush?.let { brush ->
+        drawPath(path = cache.conePath, brush = brush)
+    }
 
     // 3. LED Holographic Emitter Pedestal Rings (perspective ellipses)
-    val ringRadii = listOf(0.42f, 0.34f, 0.25f, 0.17f, 0.10f)
-    ringRadii.forEachIndexed { idx, frac ->
-        val rx = minDim * frac
+    val ringFracs = floatArrayOf(0.42f, 0.34f, 0.25f, 0.17f, 0.10f)
+    for (idx in ringFracs.indices) {
+        val rx = minDim * ringFracs[idx]
         val ry = rx * 0.25f
         val ringColor = if (idx >= 2) palette.primary else palette.secondary
         val pulse = 1f + sin(time * 3f + idx) * 0.03f + audioAmplitude * 0.06f
@@ -362,19 +508,13 @@ private fun DrawScope.drawHologramStage(
     }
 
     // Glowing LED base core disc
-    drawOval(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                palette.glow.copy(alpha = 0.72f * masterAlpha),
-                palette.primary.copy(alpha = 0.28f * masterAlpha),
-                Color.Transparent
-            ),
-            center = pedestalCenter,
-            radius = minDim * 0.22f
-        ),
-        topLeft = Offset(pedestalCenter.x - minDim * 0.20f, pedestalCenter.y - minDim * 0.055f),
-        size = androidx.compose.ui.geometry.Size(minDim * 0.40f, minDim * 0.11f)
-    )
+    cache.baseDiscBrush?.let { brush ->
+        drawOval(
+            brush = brush,
+            topLeft = Offset(pedestalCenter.x - minDim * 0.20f, pedestalCenter.y - minDim * 0.055f),
+            size = androidx.compose.ui.geometry.Size(minDim * 0.40f, minDim * 0.11f)
+        )
+    }
 
     // 4. Outer Orbital Arcs & Dome Halo surrounding the 3D object
     val domeRadius = minDim * 0.36f * (1f + audioAmplitude * 0.07f)
@@ -404,7 +544,7 @@ private fun DrawScope.drawHologramStage(
     )
 
     // 5. Floating Hologram Telemetry Particles
-    for (p in 0 until 24) {
+    for (p in 0 until 20) {
         val angle = p * 0.78f + time * (0.4f + (p % 3) * 0.2f)
         val dist = minDim * (0.18f + (p % 7) * 0.045f)
         val px = center.x + cos(angle) * dist
@@ -417,30 +557,60 @@ private fun DrawScope.drawHologramStage(
         )
     }
 
-    // 6. Project & Render the 3D Mesh in Perspective
+    // 6. Project & Render the 3D Mesh in Perspective using zero-allocation buffers
     val meshScale = minDim * (0.21f + audioAmplitude * 0.03f)
     val cameraDist = 3.4f
     val floatOffsetY = sin(time * 1.8f) * (minDim * 0.018f)
 
-    val transformed = vertices.map { v ->
-        val r = rotatePoint(v, pitch, yaw, roll)
-        val zFactor = cameraDist / (cameraDist - r.z).coerceAtLeast(0.8f)
-        val sx = center.x + r.x * meshScale * zFactor
-        val sy = center.y + floatOffsetY + r.y * meshScale * zFactor
-        Triple(Offset(sx, sy), r.z, zFactor)
+    val cosX = cos(pitch)
+    val sinX = sin(pitch)
+    val cosY = cos(yaw)
+    val sinY = sin(yaw)
+    val cosZ = cos(roll)
+    val sinZ = sin(roll)
+
+    val vCount = min(vertices.size, cache.projX.size)
+    for (i in 0 until vCount) {
+        val v = vertices[i]
+        val y1 = v.y * cosX - v.z * sinX
+        val z1 = v.y * sinX + v.z * cosX
+        val x2 = v.x * cosY + z1 * sinY
+        val z2 = -v.x * sinY + z1 * cosY
+        val x3 = x2 * cosZ - y1 * sinZ
+        val y3 = x2 * sinZ + y1 * cosZ
+        val zFactor = cameraDist / (cameraDist - z2).coerceAtLeast(0.8f)
+        cache.projX[i] = center.x + x3 * meshScale * zFactor
+        cache.projY[i] = center.y + floatOffsetY + y3 * meshScale * zFactor
+        cache.projZ[i] = z2
     }
 
-    // Depth-sort edges back-to-front
-    val sortedEdges = edges.sortedBy { edge ->
-        val z1 = transformed[edge.from].second
-        val z2 = transformed[edge.to].second
-        (z1 + z2) * 0.5f
+    val eCount = min(edges.size, cache.edgeOrder.size)
+    for (i in 0 until eCount) {
+        val edge = edges[i]
+        cache.edgeOrder[i] = i
+        cache.edgeDepths[i] = if (edge.from < vCount && edge.to < vCount) {
+            (cache.projZ[edge.from] + cache.projZ[edge.to]) * 0.5f
+        } else 0f
     }
 
-    sortedEdges.forEach { edge ->
-        val (p1, z1, _) = transformed[edge.from]
-        val (p2, z2, _) = transformed[edge.to]
-        val depthNorm = (((z1 + z2) * 0.5f + 1.2f) / 2.4f).coerceIn(0.25f, 1.0f)
+    // Simple in-place insertion sort on small edge count (zero object allocation!)
+    for (i in 1 until eCount) {
+        val keyIdx = cache.edgeOrder[i]
+        val keyDepth = cache.edgeDepths[keyIdx]
+        var j = i - 1
+        while (j >= 0 && cache.edgeDepths[cache.edgeOrder[j]] > keyDepth) {
+            cache.edgeOrder[j + 1] = cache.edgeOrder[j]
+            j--
+        }
+        cache.edgeOrder[j + 1] = keyIdx
+    }
+
+    for (i in 0 until eCount) {
+        val edge = edges[cache.edgeOrder[i]]
+        if (edge.from !in 0 until vCount || edge.to !in 0 until vCount) continue
+        val p1 = Offset(cache.projX[edge.from], cache.projY[edge.from])
+        val p2 = Offset(cache.projX[edge.to], cache.projY[edge.to])
+        val depthNorm = (((cache.projZ[edge.from] + cache.projZ[edge.to]) * 0.5f + 1.2f) / 2.4f).coerceIn(0.25f, 1.0f)
         val baseColor = when {
             isThinking -> if (edge.highlight) palette.secondary else palette.primary
             edge.highlight -> palette.primary
@@ -465,12 +635,12 @@ private fun DrawScope.drawHologramStage(
     }
 
     // Render glowing vertex nodes
-    transformed.forEach { (pt, z, _) ->
-        val depthNorm = ((z + 1.2f) / 2.4f).coerceIn(0.3f, 1f)
+    for (i in 0 until vCount) {
+        val depthNorm = ((cache.projZ[i] + 1.2f) / 2.4f).coerceIn(0.3f, 1f)
         drawCircle(
             color = palette.glow.copy(alpha = depthNorm * 0.95f * masterAlpha),
             radius = 3.8f * depthNorm,
-            center = pt
+            center = Offset(cache.projX[i], cache.projY[i])
         )
     }
 }

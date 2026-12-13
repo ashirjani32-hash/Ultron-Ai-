@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,10 +33,12 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AssistChip
@@ -102,8 +104,10 @@ fun HologramHubScreen(
     val commandLogs by viewModel.commandLogs.collectAsStateWithLifecycle()
     val isOnline by viewModel.isNetworkOnline.collectAsStateWithLifecycle()
     val captureMode by viewModel.voiceCaptureMode.collectAsStateWithLifecycle()
+    val isMicLockedOn by viewModel.isMicLockedOn.collectAsStateWithLifecycle()
     val rmsLevel by viewModel.voiceRmsLevel.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.livePartialTranscript.collectAsStateWithLifecycle()
+    val voiceStatusMessage by viewModel.voiceStatusMessage.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -306,21 +310,59 @@ fun HologramHubScreen(
                     }
                 }
 
+                // Core archetype quick switcher pills along bottom-top of stage when no blueprint active
+                if (activeProject == null) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            "CUBE_CORE" to "CUBE",
+                            "GYRO_REACTOR" to "GYRO",
+                            "ULTRON_BUST" to "SUIT"
+                        ).forEach { (geoId, shortLabel) ->
+                            val selected = activeGeometry == geoId
+                            Surface(
+                                color = if (selected) palette.primary.copy(alpha = 0.25f) else HoloPanelDark.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) palette.primary else HoloBorder
+                                ),
+                                modifier = Modifier
+                                    .clickable { viewModel.cycleGeometryArchetype(geoId) }
+                                    .testTag("core_switch_$shortLabel")
+                            ) {
+                                Text(
+                                    text = shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) palette.glow else TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Bottom overlay caption inside 3D stage
                 val stageStatusText = when {
                     localConfig.sleepModeActive -> "STEALTH MODE • SAY '${settings.wakeWord.uppercase()}' OR TAP WAKE"
-                    captureMode == VoiceCaptureMode.DIRECT_COMMAND ->
-                        if (partialTranscript.isNotBlank()) "\"$partialTranscript\"" else "LISTENING FOR COMMAND..."
+                    isMicLockedOn ->
+                        if (partialTranscript.isNotBlank()) "\"$partialTranscript\"" else "$voiceStatusMessage • TAP MIC TO STOP"
+                    captureMode == VoiceCaptureMode.WAKE_STANDBY ->
+                        if (partialTranscript.isNotBlank()) "\"$partialTranscript\"" else "$voiceStatusMessage • DRAG TO ORBIT"
                     isThinking -> "NEURAL SYNTHESIS IN PROGRESS..."
                     activeBlueprint != null ->
                         "${activeBlueprint!!.dimensions} • ${activeBlueprint!!.vertices.size} PTS • DRAG TO ORBIT"
-                    else -> "DRAG HOLOGRAM TO ORBIT • TAP MIC TO COMMAND"
+                    else -> "$voiceStatusMessage • TAP MIC TO LOCK ON"
                 }
 
                 Text(
                     text = stageStatusText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (captureMode == VoiceCaptureMode.DIRECT_COMMAND) palette.secondary else TextSecondary,
+                    color = if (isMicLockedOn || captureMode == VoiceCaptureMode.DIRECT_COMMAND) palette.secondary else TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -340,8 +382,13 @@ fun HologramHubScreen(
                     }
                 }
                 item {
-                    QuickActionChip("Read Screen", Icons.Default.Visibility, palette.secondary) {
-                        viewModel.submitCommand("read screen")
+                    QuickActionChip("Inspect UI", Icons.Default.Visibility, palette.secondary) {
+                        viewModel.submitCommand("inspect screen")
+                    }
+                }
+                item {
+                    QuickActionChip("Telemetry", Icons.Default.Memory, palette.primary) {
+                        viewModel.submitCommand("device status")
                     }
                 }
                 item {
@@ -352,6 +399,11 @@ fun HologramHubScreen(
                 item {
                     QuickActionChip("Blueprints", Icons.Default.Bolt, palette.secondary) {
                         onOpenProjectsTab()
+                    }
+                }
+                item {
+                    QuickActionChip("Auto Test", Icons.Default.Psychology, palette.secondary) {
+                        inputText = "auto open youtube and search ultron"
                     }
                 }
                 item {
@@ -386,7 +438,10 @@ fun HologramHubScreen(
                         }
                     }
                 } else {
-                    items(commandLogs, key = { it.id.ifBlank { "${it.role}_${it.content.hashCode()}" } }) { log ->
+                    itemsIndexed(
+                        items = commandLogs,
+                        key = { index, log -> if (log.id.isNotBlank()) log.id else "tmp_${index}_${log.role}" }
+                    ) { _, log ->
                         CommandBubble(log = log)
                     }
                 }
@@ -447,29 +502,26 @@ fun HologramHubScreen(
                         .testTag("command_input_field")
                 )
 
-                // Direct Push-to-Talk Mic Button
+                // Continuous Mic Lock Toggle Button (stays ON until user taps again!)
                 FilledIconButton(
                     onClick = {
                         if (!hasMicPermission) {
                             onRequestMicPermission()
-                        } else if (captureMode == VoiceCaptureMode.DIRECT_COMMAND) {
-                            if (settings.wakeWordEnabled) viewModel.voiceEngine.startWakeStandby()
-                            else viewModel.voiceEngine.stopListening()
                         } else {
-                            viewModel.voiceEngine.startDirectListen()
+                            viewModel.voiceEngine.toggleDirectMic()
                         }
                     },
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (captureMode == VoiceCaptureMode.DIRECT_COMMAND) palette.secondary else HoloPanelElevated,
-                        contentColor = if (captureMode == VoiceCaptureMode.DIRECT_COMMAND) VoidBlack else palette.primary
+                        containerColor = if (isMicLockedOn) palette.secondary else HoloPanelElevated,
+                        contentColor = if (isMicLockedOn) VoidBlack else palette.primary
                     ),
                     modifier = Modifier
                         .size(50.dp)
                         .testTag("direct_mic_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Speak command to Ultron"
+                        imageVector = if (isMicLockedOn) Icons.Default.Mic else Icons.Default.MicOff,
+                        contentDescription = if (isMicLockedOn) "Mic locked ON, tap to stop" else "Tap to turn Mic ON continuously"
                     )
                 }
 

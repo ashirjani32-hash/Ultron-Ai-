@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
@@ -31,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,7 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.service.UltronOverlayService
 import com.example.ui.auth.signOutUser
@@ -86,14 +91,23 @@ fun UltronSettingsScreen(
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val localConfig by viewModel.localConfig.collectAsStateWithLifecycle()
+    val memoryFacts by viewModel.memoryFacts.collectAsStateWithLifecycle()
+    val savedMacros by viewModel.savedMacros.collectAsStateWithLifecycle()
     val isOverlayServiceRunning by UltronOverlayService.isOverlayActive.collectAsStateWithLifecycle()
 
     var hasOverlayPerm by remember { mutableStateOf(viewModel.deviceController.hasOverlayPermission()) }
     var hasA11yPerm by remember { mutableStateOf(viewModel.deviceController.isAccessibilityReady()) }
 
-    LaunchedEffect(Unit) {
-        hasOverlayPerm = viewModel.deviceController.hasOverlayPermission()
-        hasA11yPerm = viewModel.deviceController.isAccessibilityReady()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasOverlayPerm = viewModel.deviceController.hasOverlayPermission()
+                hasA11yPerm = viewModel.deviceController.isAccessibilityReady()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var customKeyDraft by remember(localConfig.customApiKey) { mutableStateOf(localConfig.customApiKey) }
@@ -197,7 +211,9 @@ fun UltronSettingsScreen(
             ) {
                 Button(
                     onClick = {
-                        if (!viewModel.deviceController.hasOverlayPermission()) {
+                        if (!hasMicPermission) {
+                            onRequestMicPermission()
+                        } else if (!viewModel.deviceController.hasOverlayPermission()) {
                             viewModel.deviceController.openOverlayPermissionSettings()
                         } else {
                             UltronOverlayService.startOrUpdate(
@@ -425,6 +441,69 @@ fun UltronSettingsScreen(
                     viewModel.updateRemoteSettings(mapOf("rotationSpeed" to speedSlider.toDouble()))
                 }
             )
+        }
+
+        // 5.5 Physical Environment Sensors & Watchdogs
+        SectionCard(title = "ENVIRONMENT SENSORS & WATCHDOGS") {
+            ToggleRow(
+                title = "Proximity Air-Wave Wake",
+                subtitle = "Wave your hand near the top sensor to wake Ultron & lock Mic ON",
+                checked = localConfig.airWaveWakeEnabled,
+                onCheckedChange = { viewModel.setAirWaveWakeEnabled(it) }
+            )
+            ToggleRow(
+                title = "Accelerometer Motion Sentry",
+                subtitle = "Alerts and speaks if someone picks up or moves your phone",
+                checked = localConfig.motionSentryEnabled,
+                onCheckedChange = { viewModel.setMotionSentryEnabled(it) }
+            )
+        }
+
+        // 5.8 Operator Memory & Learned Macros
+        SectionCard(title = "OPERATOR MEMORY & MACROS") {
+            Text(
+                text = "Say 'Remember that ...' or 'Teach macro morning: turn on flashlight and tell battery'.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+            if (memoryFacts.isEmpty() && savedMacros.isEmpty()) {
+                Text(
+                    text = "No saved facts or macros yet.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            } else {
+                memoryFacts.forEachIndexed { idx, fact ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "• $fact",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { viewModel.deleteMemoryFact(idx) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete memory fact",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+                savedMacros.forEach { macro ->
+                    Text(
+                        text = "⚡ Macro '${macro.name}': ${macro.steps.joinToString(" → ")}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.secondary
+                    )
+                }
+            }
         }
 
         // 6. Account Sign Out

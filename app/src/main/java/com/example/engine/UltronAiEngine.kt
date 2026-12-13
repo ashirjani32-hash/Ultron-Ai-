@@ -51,6 +51,15 @@ data class GeneratedBlueprintBundle(
     val blueprintData: BlueprintData
 )
 
+data class AgentUiAction(
+    val action: String,
+    val nodeIndex: Int = -1,
+    val targetText: String = "",
+    val inputText: String = "",
+    val direction: String = "DOWN",
+    val reason: String = ""
+)
+
 class UltronAiEngine {
 
     private val httpClient = OkHttpClient.Builder()
@@ -187,10 +196,16 @@ class UltronAiEngine {
         history: List<Content>,
         activeProvider: String,
         localConfig: UltronLocalConfig,
+        memoryContext: String = "",
         onPartialText: (String) -> Unit
     ): String {
+        val enrichedPrompt = if (memoryContext.isNotBlank()) {
+            "[Operator Context]\n$memoryContext\n\n[User Request]\n$prompt"
+        } else {
+            prompt
+        }
         if (activeProvider == "CUSTOM_API_KEY" && localConfig.customApiKey.isNotBlank()) {
-            val reply = callCustomApiProvider(prompt, localConfig)
+            val reply = callCustomApiProvider(enrichedPrompt, localConfig)
             onPartialText(reply)
             return reply
         }
@@ -198,7 +213,7 @@ class UltronAiEngine {
         val fullText = runWithFallback(primaryChatModel, fallbackChatModel) { model ->
             val chat = model.startChat(history = history)
             val buffer = StringBuilder()
-            chat.sendMessageStream(prompt).collect { chunk ->
+            chat.sendMessageStream(enrichedPrompt).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     buffer.append(delta)
@@ -211,6 +226,73 @@ class UltronAiEngine {
             error("Model returned an empty response.")
         }
         return fullText
+    }
+
+    suspend fun planNextUiAction(
+        goal: String,
+        packageName: String,
+        uiTreeSummary: String,
+        stepIndex: Int,
+        activeProvider: String,
+        localConfig: UltronLocalConfig
+    ): AgentUiAction {
+        val plannerPrompt = """
+            You are Ultron's Android OS Automation Planner (Step ${stepIndex + 1}/6).
+            User Goal: "$goal"
+            Active App Package: "$packageName"
+            Current Screen Elements:
+            $uiTreeSummary
+
+            Respond with ONLY one JSON object (no markdown) choosing the single next action:
+            {
+              "action": "LAUNCH_APP|TAP_INDEX|TAP_TEXT|TYPE_TEXT|SWIPE|SCROLL_DOWN|SCROLL_UP|BACK|HOME|DONE|FAIL",
+              "nodeIndex": -1,
+              "targetText": "",
+              "inputText": "",
+              "direction": "DOWN",
+              "reason": "short explanation"
+            }
+            Rules:
+            - Use LAUNCH_APP with targetText="app name" if the target app is not open yet.
+            - Use TAP_INDEX with nodeIndex from the list above to tap a button/field.
+            - Use TYPE_TEXT with inputText="text to type" (and optional targetText hint) to type into a search or message box.
+            - Use DONE with reason="..." once the user goal has been accomplished on screen.
+        """.trimIndent()
+
+        val raw = if (activeProvider == "CUSTOM_API_KEY" && localConfig.customApiKey.isNotBlank()) {
+            callCustomApiProvider(plannerPrompt, localConfig)
+        } else {
+            runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+                val sb = StringBuilder()
+                model.generateContentStream(plannerPrompt).collect { sb.append(it.text.orEmpty()) }
+                sb.toString()
+            }
+        }
+        val cleaned = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val jsonStart = cleaned.indexOf('{')
+        val jsonEnd = cleaned.lastIndexOf('}')
+        val jsonBody = if (jsonStart >= 0 && jsonEnd > jsonStart) {
+            cleaned.substring(jsonStart, jsonEnd + 1)
+        } else {
+            "{}"
+        }
+        return try {
+            val obj = JSONObject(jsonBody)
+            AgentUiAction(
+                action = obj.optString("action", "FAIL").uppercase(),
+                nodeIndex = obj.optInt("nodeIndex", -1),
+                targetText = obj.optString("targetText", ""),
+                inputText = obj.optString("inputText", ""),
+                direction = obj.optString("direction", "DOWN").uppercase(),
+                reason = obj.optString("reason", "")
+            )
+        } catch (_: Exception) {
+            AgentUiAction(action = "FAIL", reason = "Could not parse autonomous UI action.")
+        }
     }
 
     suspend fun generate3DBlueprint(

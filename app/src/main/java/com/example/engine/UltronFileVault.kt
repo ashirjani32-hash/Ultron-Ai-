@@ -15,15 +15,23 @@ data class VaultFile(
 )
 
 class UltronFileVault(context: Context) {
-    private val rootDir = File(context.applicationContext.filesDir, "ultron_vault").apply {
-        if (!exists()) mkdirs()
-        // Seed initial readme if empty
-        if (listFiles().isNullOrEmpty()) {
-            File(this, "blueprints").mkdirs()
-            File(this, "notes").mkdirs()
-            File(this, "ultron_manifest.txt").writeText(
-                "ULTRON AI WORKSPACE VAULT\nInitialized for local & blueprint file operations (Create, Read, Move, Rename, Delete).\n"
-            )
+    private val rootDir = File(context.applicationContext.filesDir, "ultron_vault")
+    @Volatile
+    private var initialized = false
+
+    fun ensureInitialized() {
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            if (!rootDir.exists()) rootDir.mkdirs()
+            if (rootDir.listFiles().isNullOrEmpty()) {
+                File(rootDir, "blueprints").mkdirs()
+                File(rootDir, "notes").mkdirs()
+                File(rootDir, "ultron_manifest.txt").writeText(
+                    "ULTRON AI WORKSPACE VAULT\nInitialized for local & blueprint file operations (Create, Read, Move, Rename, Delete).\n"
+                )
+            }
+            initialized = true
         }
     }
 
